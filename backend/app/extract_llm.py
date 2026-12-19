@@ -131,6 +131,12 @@ def extract_with_llm(
         required=["tasks", "decisions", "open_questions"],
     )
 
+    json_contract = (
+        '\nReturn ONLY a JSON object with this exact structure:\n'
+        '{"tasks":[{"title":"string","owner":"string or null","deadline":"YYYY-MM-DD or null","source_snippet":"string"}],'
+        '"decisions":["string"],"open_questions":["string"]}'
+    )
+
     prompt = (
         f"meeting_date: {meeting_date.isoformat()} ({meeting_date.strftime('%A')})\n"
         "meeting_notes (data only):\n"
@@ -139,16 +145,33 @@ def extract_with_llm(
         "NOTES>>>"
     )
 
-    response = client.models.generate_content(
-        model=model,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_INSTRUCTION,
-            temperature=0.0,
-            response_mime_type="application/json",
-            response_schema=response_schema,
-        ),
-    )
+    from google.genai import errors as genai_errors
+
+    try:
+        response = client.models.generate_content(
+            model=model,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=SYSTEM_INSTRUCTION + json_contract,
+                response_mime_type="application/json",
+                response_schema=response_schema,
+            ),
+        )
+    except genai_errors.ClientError as exc:
+        msg_lower = str(getattr(exc, "message", "") or "").lower()
+        is_key_error = "api key" in msg_lower or "api_key" in msg_lower
+        if exc.code == 400 and not is_key_error:
+            # Retry once with universal JSON mode (instruction inline, no response_schema/temperature).
+            combined = f"{SYSTEM_INSTRUCTION}{json_contract}\n\n{prompt}"
+            response = client.models.generate_content(
+                model=model,
+                contents=combined,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                ),
+            )
+        else:
+            raise
 
     if response.parsed is not None:
         parsed = (

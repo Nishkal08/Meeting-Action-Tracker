@@ -120,12 +120,22 @@ async def extract_actions(payload: ExtractRequest) -> ExtractResponse:
             # Check message only for known safe keywords (never log raw message in case it echoes input).
             raw_msg = str(getattr(exc, "message", "") or "").lower()
             safe_hint = (
-                "api_key_invalid"
-                if "api key" in raw_msg and ("invalid" in raw_msg or "not valid" in raw_msg)
+                "api_key_expired"
+                if "expired" in raw_msg and "key" in raw_msg
+                else "api_key_invalid"
+                if ("api key" in raw_msg or "api_key" in raw_msg)
                 else "model_not_found"
                 if "not found" in raw_msg and "model" in raw_msg
+                else "location_unsupported"
+                if "location" in raw_msg or "region" in raw_msg or "country" in raw_msg
+                else "json_mode_rejected"
+                if "json" in raw_msg or "mime" in raw_msg
                 else "schema_rejected"
                 if "schema" in raw_msg or "property" in raw_msg or "nullable" in raw_msg
+                else "temperature_rejected"
+                if "temperature" in raw_msg
+                else "system_instruction_rejected"
+                if "instruction" in raw_msg
                 else None
             )
             if safe_hint:
