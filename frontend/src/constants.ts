@@ -34,4 +34,4 @@ export const STATUS_LABEL_MAP: Record<TaskStatus, string> = {
 
 // Repo URL (can be updated via VITE_REPO_URL at build time)
 export const GITHUB_REPO_URL =
-  import.meta.env.VITE_REPO_URL || 'https://github.com/nishkal-d/meeting-action-tracker';
+  import.meta.env.VITE_REPO_URL || 'https://github.com/Nishkal08/Meeting-Action-Tracker';
