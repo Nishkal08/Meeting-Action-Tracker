@@ -13,10 +13,47 @@ DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 LLM_TIMEOUT_SECONDS = 8.0
 
 
+class _LLMTaskSchema(BaseModel):
+    """Gemini-safe JSON schema (uses plain str instead of datetime.date to avoid 400 INVALID_ARGUMENT)."""
+
+    title: str = Field(description="Short, imperative action item title.")
+    owner: str | None = Field(default=None, description="Person explicitly assigned, or null if absent or generic.")
+    deadline: str | None = Field(
+        default=None,
+        description="Resolved ISO date YYYY-MM-DD against meeting_date if explicitly stated, otherwise null.",
+    )
+    source_snippet: str = Field(description="Verbatim snippet from the meeting notes.")
+
+
 class _LLMExtractionPayload(BaseModel):
-    tasks: list[ExtractedTask] = Field(default_factory=list)
+    tasks: list[_LLMTaskSchema] = Field(default_factory=list)
     decisions: list[str] = Field(default_factory=list)
     open_questions: list[str] = Field(default_factory=list)
+
+
+def _to_extracted_tasks(raw_tasks: list[_LLMTaskSchema]) -> list[ExtractedTask]:
+    validated: list[ExtractedTask] = []
+    for item in raw_tasks:
+        title = item.title.strip()
+        snippet = item.source_snippet.strip() or title
+        if not title:
+            continue
+        deadline_val: str | None = item.deadline.strip() if isinstance(item.deadline, str) else None
+        if deadline_val:
+            try:
+                # Validate strict ISO date; drop malformed dates instead of failing the whole batch.
+                date.fromisoformat(deadline_val)
+            except ValueError:
+                deadline_val = None
+        validated.append(
+            ExtractedTask(
+                title=title[:240],
+                owner=item.owner[:80] if isinstance(item.owner, str) else None,
+                deadline=deadline_val,
+                source_snippet=snippet[:500],
+            )
+        )
+    return validated
 
 
 SYSTEM_INSTRUCTION = (
@@ -87,10 +124,10 @@ def extract_with_llm(
             if isinstance(response.parsed, _LLMExtractionPayload)
             else _LLMExtractionPayload.model_validate(response.parsed)
         )
-        return parsed.tasks, parsed.decisions, parsed.open_questions
+        return _to_extracted_tasks(parsed.tasks), parsed.decisions, parsed.open_questions
 
     if not response.text:
         raise ValueError("Gemini returned an empty response.")
 
     parsed = _LLMExtractionPayload.model_validate_json(response.text)
-    return parsed.tasks, parsed.decisions, parsed.open_questions
+    return _to_extracted_tasks(parsed.tasks), parsed.decisions, parsed.open_questions

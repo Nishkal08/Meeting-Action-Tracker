@@ -92,8 +92,13 @@ async def extract_actions(payload: ExtractRequest) -> ExtractResponse:
         except FuturesTimeoutError:
             logger.warning("LLM extraction timed out after %.1fs; falling back to rules", LLM_TIMEOUT_SECONDS)
         except Exception as exc:
-            # Log only exception type — never note content or secrets.
-            logger.warning("LLM extraction failed (%s); falling back to rules", type(exc).__name__)
+            # Log exception type and HTTP status/code only — never note content or API keys.
+            status_code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+            logger.warning(
+                "LLM extraction failed (%s, status=%s); falling back to rules",
+                type(exc).__name__,
+                status_code,
+            )
         finally:
             executor.shutdown(wait=False, cancel_futures=True)
 

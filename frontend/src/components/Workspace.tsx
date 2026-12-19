@@ -15,7 +15,7 @@ import {
   Info,
   Clock,
 } from 'lucide-react';
-import { MAX_NOTES_LENGTH, SAMPLE_NOTES, STORAGE_KEYS, UNDO_DURATION_MS } from '../constants';
+import { MAX_NOTES_LENGTH, SAMPLE_NOTES_LIST, STORAGE_KEYS, UNDO_DURATION_MS } from '../constants';
 import { extractTasksFromNotes } from '../api/extract';
 import type {
   ApiExtractedTask,
@@ -99,6 +99,7 @@ export function Workspace({
   const countDoneRef = useRef<HTMLSpanElement | null>(null);
   const countValuesRef = useRef({ todo: 0, inProgress: 0, done: 0 });
   const undoTimerRef = useRef<number | null>(null);
+  const sampleIndexRef = useRef<number>(-1);
 
   const [notes, setNotes] = useState('');
   const [meetingDate, setMeetingDate] = useState(getTodayIso());
@@ -285,9 +286,13 @@ export function Workspace({
   };
 
   const handleUseSample = () => {
-    setNotes(SAMPLE_NOTES);
-    setMeetingDate('2026-12-19');
+    const nextIdx = (sampleIndexRef.current + 1) % SAMPLE_NOTES_LIST.length;
+    sampleIndexRef.current = nextIdx;
+    const sample = SAMPLE_NOTES_LIST[nextIdx];
+    setNotes(sample.notes);
+    setMeetingDate(sample.meetingDate);
     setExtractMethod(null);
+    setAnnouncement(`Loaded sample notes: ${sample.label}`);
     textareaRef.current?.focus();
   };
 
