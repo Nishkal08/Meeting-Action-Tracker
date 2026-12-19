@@ -11,8 +11,6 @@ import {
   Plus,
   Trash2,
   ArrowRight,
-  CheckCircle2,
-  Info,
   Clock,
 } from 'lucide-react';
 import { MAX_NOTES_LENGTH, SAMPLE_NOTES_LIST, STORAGE_KEYS, UNDO_DURATION_MS } from '../constants';
@@ -20,7 +18,6 @@ import { extractTasksFromNotes } from '../api/extract';
 import type {
   ApiExtractedTask,
   DeadlineFilter,
-  ExtractMethod,
   MeetingSummaryData,
   Task,
   ToastMessage,
@@ -104,8 +101,6 @@ export function Workspace({
   const [notes, setNotes] = useState('');
   const [meetingDate, setMeetingDate] = useState(getTodayIso());
   const [isExtracting, setIsExtracting] = useState(false);
-  const [extractMethod, setExtractMethod] = useState<ExtractMethod | null>(null);
-  const [fallbackReason, setFallbackReason] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const [viewMode, setViewMode] = useState<ViewMode>(loadInitialViewMode);
   const [deadlineFilter, setDeadlineFilter] = useState<DeadlineFilter>('all');
@@ -292,8 +287,6 @@ export function Workspace({
     const sample = SAMPLE_NOTES_LIST[nextIdx];
     setNotes(sample.notes);
     setMeetingDate(sample.meetingDate);
-    setExtractMethod(null);
-    setFallbackReason(null);
     setAnnouncement(`Loaded sample notes: ${sample.label}`);
     textareaRef.current?.focus();
   };
@@ -324,16 +317,12 @@ export function Workspace({
     try {
       const effectiveDate = meetingDate || getTodayIso();
       const result = await extractTasksFromNotes(trimmed, effectiveDate);
-      setExtractMethod(result.method);
-      setFallbackReason(result.fallback_reason ?? null);
 
       const nextSummary: MeetingSummaryData = {
         meetingDate: effectiveDate,
         actionCount: result.tasks.length,
         decisions: result.decisions ?? [],
         openQuestions: result.open_questions ?? [],
-        method: result.method,
-        fallbackReason: result.fallback_reason ?? null,
         updatedAt: new Date().toISOString(),
       };
 
@@ -347,10 +336,7 @@ export function Workspace({
       } else {
         onAddExtracted(result.tasks, nextSummary);
         if (result.tasks.length > 0) setLastExtractBatchKey((k) => k + 1);
-        const msg =
-          result.method === 'rules'
-            ? `Added ${result.tasks.length} ${result.tasks.length === 1 ? 'task' : 'tasks'} using rule-based extraction.`
-            : `Added ${result.tasks.length} ${result.tasks.length === 1 ? 'task' : 'tasks'} from your notes.`;
+        const msg = `Added ${result.tasks.length} ${result.tasks.length === 1 ? 'task' : 'tasks'} from your notes.`;
         setAnnouncement(msg);
         setToast({
           id: `ok-${Date.now()}`,
@@ -444,8 +430,6 @@ export function Workspace({
   const handleConfirmClearAll = () => {
     onClearAll();
     setConfirmClearOpen(false);
-    setExtractMethod(null);
-    setFallbackReason(null);
     setDeadlineFilter('all');
     setAnnouncement('All tasks cleared.');
   };
@@ -593,42 +577,6 @@ export function Workspace({
               </button>
             </div>
           </div>
-
-          {(extractMethod ?? summary?.method) && (() => {
-            const activeMethod = extractMethod ?? summary?.method;
-            const activeReason = fallbackReason ?? summary?.fallbackReason ?? null;
-            const isAi = activeMethod === 'llm';
-            return (
-              <div
-                className={`method-banner method-banner--${isAi ? 'llm' : 'rules'}`}
-                role="status"
-                aria-live="polite"
-              >
-                <span className="method-banner__icon" aria-hidden="true">
-                  {isAi ? (
-                    <CheckCircle2 size={16} strokeWidth={1.85} />
-                  ) : (
-                    <Info size={16} strokeWidth={1.85} />
-                  )}
-                </span>
-                <div className="method-banner__copy">
-                  <strong className="method-banner__title">
-                    {isAi ? 'Extracted with Gemini AI' : 'Extracted with rules — AI unavailable'}
-                  </strong>
-                  <span className="method-banner__desc">
-                    {isAi
-                      ? 'Action items, decisions, and open questions were parsed by Gemini.'
-                      : activeReason
-                        ? `Used deterministic fallback (reason: ${activeReason}).`
-                        : 'Used deterministic fallback patterns because AI extraction was unavailable or unconfigured.'}
-                  </span>
-                </div>
-                <span className="method-banner__tag">
-                  {isAi ? 'method: llm' : activeReason ? `rules · ${activeReason}` : 'method: rules'}
-                </span>
-              </div>
-            );
-          })()}
         </div>
 
         {/* Meeting summary band */}
