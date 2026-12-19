@@ -101,8 +101,27 @@ export function TaskCard({
   const dragStyle = transform
     ? {
         transform: CSS.Translate.toString(transform),
+        zIndex: isDragging ? 40 : undefined,
       }
     : undefined;
+
+  const isNonDragControl = (target: EventTarget | null) => {
+    if (!(target instanceof Element)) return false;
+    return Boolean(target.closest('input, select, textarea, a, label, .task-card__delete, .status-stamp'));
+  };
+
+  // Allow pointer dragging from anywhere on the card surface (including title text),
+  // while single-clicks (<5px) still open inline title editing and form controls stay interactive.
+  // Full keyboard drag attributes stay solely on the dedicated grip button for valid HTML/a11y.
+  const cardPointerDragProps =
+    draggable && !isOverlay && !isEditingTitle
+      ? {
+          onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+            if (isNonDragControl(e.target)) return;
+            listeners?.onPointerDown?.(e);
+          },
+        }
+      : {};
 
   const commitTitle = () => {
     setIsEditingTitle(false);
@@ -128,6 +147,7 @@ export function TaskCard({
     'task-card',
     `task-card--${variant}`,
     `task-card--status-${task.status}`,
+    draggable && !isOverlay && !isEditingTitle ? 'task-card--draggable' : '',
     isDragging ? 'task-card--dragging' : '',
     isOverlay ? 'task-card--overlay' : '',
     overdue ? 'task-card--overdue' : '',
@@ -146,6 +166,7 @@ export function TaskCard({
         ref={cardInnerRef}
         className={mergedCardClasses}
         style={{ ['--card-rot' as string]: `${restRotation}deg` }}
+        {...cardPointerDragProps}
       >
         <div className="task-card__top">
           <div className="task-card__badges">
@@ -154,10 +175,11 @@ export function TaskCard({
                 type="button"
                 className="task-card__drag"
                 aria-label={`Drag task: ${task.title}`}
+                title="Drag to move column"
                 {...attributes}
                 {...listeners}
               >
-                <GripVertical size={14} strokeWidth={1.75} aria-hidden="true" />
+                <GripVertical size={15} strokeWidth={1.75} aria-hidden="true" />
               </button>
             )}
             <label className="sr-only" htmlFor={`status-${variant}-${task.id}`}>

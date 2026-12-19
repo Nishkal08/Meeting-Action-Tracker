@@ -199,10 +199,11 @@ export function Workspace({
       const mm = gsap.matchMedia();
       mm.add('(prefers-reduced-motion: no-preference)', () => {
         Flip.from(state, {
-          duration: 0.34,
+          duration: 0.3,
           ease: 'power3.out',
           absolute: false,
           scale: false,
+          clearProps: 'transform',
           onComplete: () => ScrollTrigger.refresh(),
         });
       });

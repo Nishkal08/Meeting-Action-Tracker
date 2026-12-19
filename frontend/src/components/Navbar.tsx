@@ -73,32 +73,39 @@ export function Navbar({ theme, onToggleTheme, onNavigate }: NavbarProps) {
     { scope: navWrapRef },
   );
 
-  // Slide active-section indicator cleanly inside the pill.
-  useGSAP(
-    () => {
+  // Slide active-section indicator cleanly inside the pill, synced on resize and compact toggle.
+  useEffect(() => {
+    const updateIndicator = (instant = false) => {
       const indicator = indicatorRef.current;
       const target = linkRefs.current[activeSection];
       if (!indicator || !target) return;
-      const mm = gsap.matchMedia();
-      mm.add(
-        {
-          reduce: '(prefers-reduced-motion: reduce)',
-          motion: '(prefers-reduced-motion: no-preference)',
-        },
-        (ctx) => {
-          const reduce = ctx.conditions?.reduce ?? false;
-          gsap.to(indicator, {
-            x: target.offsetLeft,
-            width: target.offsetWidth,
-            opacity: 1,
-            duration: reduce ? 0 : 0.34,
-            ease: 'power3.out',
-          });
-        },
-      );
-    },
-    { scope: navWrapRef, dependencies: [activeSection, isCompact] },
-  );
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      gsap.to(indicator, {
+        x: target.offsetLeft,
+        width: target.offsetWidth,
+        opacity: 1,
+        duration: instant || reduce ? 0 : 0.28,
+        ease: 'power3.out',
+        overwrite: 'auto',
+      });
+    };
+
+    updateIndicator(false);
+    // Re-measure after the compact label CSS transition settles so indicator never drifts.
+    const timer = window.setTimeout(() => updateIndicator(false), 260);
+    const onResize = () => updateIndicator(true);
+    window.addEventListener('resize', onResize);
+
+    const observer = new ResizeObserver(() => updateIndicator(true));
+    const linksContainer = indicatorRef.current?.parentElement;
+    if (linksContainer) observer.observe(linksContainer);
+
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('resize', onResize);
+      observer.disconnect();
+    };
+  }, [activeSection, isCompact]);
 
   // Reusable mobile sheet open/close timeline.
   useGSAP(
