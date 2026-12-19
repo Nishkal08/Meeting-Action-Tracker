@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { pingHealth } from './api/extract';
 import { STORAGE_KEYS } from './constants';
 import { Footer } from './components/Footer';
 import { Hero } from './components/Hero';
@@ -37,11 +36,6 @@ export function App() {
     restoreBackup,
     clearAll,
   } = useTasksStore();
-
-  // Wake Render free-tier backend quietly on page load.
-  useEffect(() => {
-    pingHealth();
-  }, []);
 
   // Apply and persist theme choice.
   useEffect(() => {

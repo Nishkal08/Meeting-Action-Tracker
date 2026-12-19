@@ -184,6 +184,7 @@ export function parseBackupJson(rawText: string): {
       openQuestions: Array.isArray(s.openQuestions)
         ? s.openQuestions.filter((q): q is string => typeof q === 'string')
         : [],
+      method: s.method === 'llm' || s.method === 'rules' ? s.method : undefined,
       updatedAt: typeof s.updatedAt === 'string' ? s.updatedAt : new Date().toISOString(),
     };
   }

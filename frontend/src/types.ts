@@ -32,6 +32,7 @@ export interface MeetingSummaryData {
   actionCount: number;
   decisions: string[];
   openQuestions: string[];
+  method?: ExtractMethod;
   updatedAt: string;
 }
 

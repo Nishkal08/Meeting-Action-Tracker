@@ -11,6 +11,7 @@ import {
   Plus,
   Trash2,
   ArrowRight,
+  CheckCircle2,
   Info,
   Clock,
 } from 'lucide-react';
@@ -323,6 +324,7 @@ export function Workspace({
         actionCount: result.tasks.length,
         decisions: result.decisions ?? [],
         openQuestions: result.open_questions ?? [],
+        method: result.method,
         updatedAt: new Date().toISOString(),
       };
 
@@ -582,12 +584,36 @@ export function Workspace({
             </div>
           </div>
 
-          {extractMethod === 'rules' && (
-            <div className="rules-notice" role="status">
-              <Info size={14} strokeWidth={1.8} aria-hidden="true" />
-              <span>Extracted with rules; AI unavailable</span>
-            </div>
-          )}
+          {(extractMethod ?? summary?.method) && (() => {
+            const activeMethod = extractMethod ?? summary?.method;
+            const isAi = activeMethod === 'llm';
+            return (
+              <div
+                className={`method-banner method-banner--${isAi ? 'llm' : 'rules'}`}
+                role="status"
+                aria-live="polite"
+              >
+                <span className="method-banner__icon" aria-hidden="true">
+                  {isAi ? (
+                    <CheckCircle2 size={16} strokeWidth={1.85} />
+                  ) : (
+                    <Info size={16} strokeWidth={1.85} />
+                  )}
+                </span>
+                <div className="method-banner__copy">
+                  <strong className="method-banner__title">
+                    {isAi ? 'Extracted with Gemini AI' : 'Extracted with rules — AI unavailable'}
+                  </strong>
+                  <span className="method-banner__desc">
+                    {isAi
+                      ? 'Action items, decisions, and open questions were parsed by Gemini.'
+                      : 'Used deterministic fallback patterns because AI extraction was unavailable or unconfigured.'}
+                  </span>
+                </div>
+                <span className="method-banner__tag">{isAi ? 'method: llm' : 'method: rules'}</span>
+              </div>
+            );
+          })()}
         </div>
 
         {/* Meeting summary band */}

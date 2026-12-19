@@ -8,20 +8,6 @@ function apiUrl(path: string): string {
   return `${API_BASE}${path}`;
 }
 
-/** Quietly wakes up the Render free-tier backend on page load. */
-export function pingHealth(): void {
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 15_000);
-  fetch(apiUrl('/health'), {
-    method: 'GET',
-    signal: controller.signal,
-  })
-    .catch(() => {
-      // Non-blocking wake-up ping; errors surface if the user runs Extract.
-    })
-    .finally(() => window.clearTimeout(timer));
-}
-
 export async function extractTasksFromNotes(
   notes: string,
   meetingDate: string = getTodayIso(),
