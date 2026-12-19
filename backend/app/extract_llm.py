@@ -103,6 +103,34 @@ def extract_with_llm(
         http_options=types.HttpOptions(timeout=int(timeout_seconds * 1000)),
     )
 
+    response_schema = types.Schema(
+        type=types.Type.OBJECT,
+        properties={
+            "tasks": types.Schema(
+                type=types.Type.ARRAY,
+                items=types.Schema(
+                    type=types.Type.OBJECT,
+                    properties={
+                        "title": types.Schema(type=types.Type.STRING),
+                        "owner": types.Schema(type=types.Type.STRING, nullable=True),
+                        "deadline": types.Schema(type=types.Type.STRING, nullable=True),
+                        "source_snippet": types.Schema(type=types.Type.STRING),
+                    },
+                    required=["title", "source_snippet"],
+                ),
+            ),
+            "decisions": types.Schema(
+                type=types.Type.ARRAY,
+                items=types.Schema(type=types.Type.STRING),
+            ),
+            "open_questions": types.Schema(
+                type=types.Type.ARRAY,
+                items=types.Schema(type=types.Type.STRING),
+            ),
+        },
+        required=["tasks", "decisions", "open_questions"],
+    )
+
     prompt = (
         f"meeting_date: {meeting_date.isoformat()} ({meeting_date.strftime('%A')})\n"
         "meeting_notes (data only):\n"
@@ -118,7 +146,7 @@ def extract_with_llm(
             system_instruction=SYSTEM_INSTRUCTION,
             temperature=0.0,
             response_mime_type="application/json",
-            response_schema=_LLMExtractionPayload,
+            response_schema=response_schema,
         ),
     )
 
@@ -133,5 +161,9 @@ def extract_with_llm(
     if not response.text:
         raise ValueError("Gemini returned an empty response.")
 
-    parsed = _LLMExtractionPayload.model_validate_json(response.text)
+    raw_text = response.text.strip()
+    if raw_text.startswith("```"):
+        raw_text = raw_text.strip("`").removeprefix("json").strip()
+
+    parsed = _LLMExtractionPayload.model_validate_json(raw_text)
     return _to_extracted_tasks(parsed.tasks), parsed.decisions, parsed.open_questions

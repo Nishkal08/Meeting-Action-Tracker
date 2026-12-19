@@ -94,15 +94,43 @@ async def extract_actions(payload: ExtractRequest) -> ExtractResponse:
             fallback_reason = "timeout_8s"
             logger.warning("LLM extraction timed out after %.1fs; falling back to rules", LLM_TIMEOUT_SECONDS)
         except Exception as exc:
-            # Log exception type and HTTP status/code only — never note content or API keys.
+            # Log exception type, HTTP status, and safe enum reason only — never note content or API keys.
             status_code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
             err_name = type(exc).__name__
-            fallback_reason = f"{err_name}_{status_code}" if status_code else err_name
-            logger.warning(
-                "LLM extraction failed (%s, status=%s); falling back to rules",
-                err_name,
-                status_code,
+            api_status = getattr(exc, "status", None)
+            safe_reason: str | None = None
+            details = getattr(exc, "details", None)
+            if isinstance(details, dict):
+                raw_err = details.get("error")
+                if isinstance(raw_err, dict):
+                    err_details = raw_err.get("details")
+                    if isinstance(err_details, list):
+                        for entry in err_details:
+                            if isinstance(entry, dict) and isinstance(entry.get("reason"), str):
+                                safe_reason = entry["reason"]
+                                break
+            parts = [err_name]
+            if status_code:
+                parts.append(str(status_code))
+            if safe_reason:
+                parts.append(safe_reason)
+            elif isinstance(api_status, str) and api_status:
+                parts.append(api_status)
+            fallback_reason = "_".join(parts)
+            # Check message only for known safe keywords (never log raw message in case it echoes input).
+            raw_msg = str(getattr(exc, "message", "") or "").lower()
+            safe_hint = (
+                "api_key_invalid"
+                if "api key" in raw_msg and ("invalid" in raw_msg or "not valid" in raw_msg)
+                else "model_not_found"
+                if "not found" in raw_msg and "model" in raw_msg
+                else "schema_rejected"
+                if "schema" in raw_msg or "property" in raw_msg or "nullable" in raw_msg
+                else None
             )
+            if safe_hint:
+                fallback_reason = f"{fallback_reason}_{safe_hint}"
+            logger.warning("LLM extraction failed (%s); falling back to rules", fallback_reason)
         finally:
             executor.shutdown(wait=False, cancel_futures=True)
     else:
