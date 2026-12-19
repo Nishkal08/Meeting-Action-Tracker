@@ -91,7 +91,7 @@ async def extract_actions(payload: ExtractRequest) -> ExtractResponse:
                 open_questions=open_questions,
             )
         except FuturesTimeoutError:
-            fallback_reason = "timeout_8s"
+            fallback_reason = f"timeout_{int(LLM_TIMEOUT_SECONDS)}s"
             logger.warning("LLM extraction timed out after %.1fs; falling back to rules", LLM_TIMEOUT_SECONDS)
         except Exception as exc:
             # Log exception type, HTTP status, and safe enum reason only — never note content or API keys.

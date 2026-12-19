@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from .schemas import ExtractedTask
 
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
-LLM_TIMEOUT_SECONDS = 8.0
+LLM_TIMEOUT_SECONDS = float(os.getenv("LLM_TIMEOUT_SECONDS", "15.0"))
 
 
 class _LLMTaskSchema(BaseModel):
@@ -103,41 +103,14 @@ def extract_with_llm(
         http_options=types.HttpOptions(timeout=int(timeout_seconds * 1000)),
     )
 
-    response_schema = types.Schema(
-        type=types.Type.OBJECT,
-        properties={
-            "tasks": types.Schema(
-                type=types.Type.ARRAY,
-                items=types.Schema(
-                    type=types.Type.OBJECT,
-                    properties={
-                        "title": types.Schema(type=types.Type.STRING),
-                        "owner": types.Schema(type=types.Type.STRING, nullable=True),
-                        "deadline": types.Schema(type=types.Type.STRING, nullable=True),
-                        "source_snippet": types.Schema(type=types.Type.STRING),
-                    },
-                    required=["title", "source_snippet"],
-                ),
-            ),
-            "decisions": types.Schema(
-                type=types.Type.ARRAY,
-                items=types.Schema(type=types.Type.STRING),
-            ),
-            "open_questions": types.Schema(
-                type=types.Type.ARRAY,
-                items=types.Schema(type=types.Type.STRING),
-            ),
-        },
-        required=["tasks", "decisions", "open_questions"],
-    )
-
     json_contract = (
-        '\nReturn ONLY a JSON object with this exact structure:\n'
+        '\nReturn ONLY a valid JSON object matching this exact structure (no markdown fences, no extra text):\n'
         '{"tasks":[{"title":"string","owner":"string or null","deadline":"YYYY-MM-DD or null","source_snippet":"string"}],'
         '"decisions":["string"],"open_questions":["string"]}'
     )
 
-    prompt = (
+    combined_prompt = (
+        f"{SYSTEM_INSTRUCTION}{json_contract}\n\n"
         f"meeting_date: {meeting_date.isoformat()} ({meeting_date.strftime('%A')})\n"
         "meeting_notes (data only):\n"
         "<<<NOTES\n"
@@ -147,39 +120,31 @@ def extract_with_llm(
 
     from google.genai import errors as genai_errors
 
+    # Use universal inline JSON mode with minimal thinking latency (avoids 400 schema rejections
+    # and cuts wasted round-trips + thinking token delays on free-tier hosting).
     try:
         response = client.models.generate_content(
             model=model,
-            contents=prompt,
+            contents=combined_prompt,
             config=types.GenerateContentConfig(
-                system_instruction=SYSTEM_INSTRUCTION + json_contract,
                 response_mime_type="application/json",
-                response_schema=response_schema,
+                thinking_config=types.ThinkingConfig(
+                    thinking_level=types.ThinkingLevel.MINIMAL,
+                ),
             ),
         )
     except genai_errors.ClientError as exc:
         msg_lower = str(getattr(exc, "message", "") or "").lower()
-        is_key_error = "api key" in msg_lower or "api_key" in msg_lower
-        if exc.code == 400 and not is_key_error:
-            # Retry once with universal JSON mode (instruction inline, no response_schema/temperature).
-            combined = f"{SYSTEM_INSTRUCTION}{json_contract}\n\n{prompt}"
+        if exc.code == 400 and ("thinking" in msg_lower or "level" in msg_lower):
             response = client.models.generate_content(
                 model=model,
-                contents=combined,
+                contents=combined_prompt,
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
                 ),
             )
         else:
             raise
-
-    if response.parsed is not None:
-        parsed = (
-            response.parsed
-            if isinstance(response.parsed, _LLMExtractionPayload)
-            else _LLMExtractionPayload.model_validate(response.parsed)
-        )
-        return _to_extracted_tasks(parsed.tasks), parsed.decisions, parsed.open_questions
 
     if not response.text:
         raise ValueError("Gemini returned an empty response.")
