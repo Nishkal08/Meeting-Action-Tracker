@@ -6,6 +6,7 @@ export const UNDO_DURATION_MS = 5_000;
 
 export const STORAGE_KEYS = {
   tasks: 'ledger_tasks_v1',
+  summary: 'ledger_summary_v1',
   theme: 'ledger_theme',
   viewMode: 'ledger_view_mode',
 } as const;
@@ -18,7 +19,8 @@ Attendees: Aarav, Meera, Rohan, Priya
 - Rohan needs to fix the login timeout bug before 24 Dec.
 - Someone should look into analytics for the new landing page.
 - Action: Priya to schedule the customer interviews next week.
-- We agreed to postpone the mobile release to January.`;
+- We agreed to postpone the mobile release to January.
+- Question: Should we offer an annual billing discount at launch?`;
 
 export const STATUS_OPTIONS: { value: TaskStatus; label: string; shortLabel: string }[] = [
   { value: 'todo', label: 'To Do', shortLabel: 'To Do' },

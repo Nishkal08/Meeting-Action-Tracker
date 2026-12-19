@@ -7,17 +7,36 @@ import {
   FileText,
   LayoutGrid,
   List as ListIcon,
+  Users,
   Plus,
   Trash2,
   ArrowRight,
   Info,
+  Clock,
 } from 'lucide-react';
 import { MAX_NOTES_LENGTH, SAMPLE_NOTES, STORAGE_KEYS, UNDO_DURATION_MS } from '../constants';
 import { extractTasksFromNotes } from '../api/extract';
-import type { ExtractMethod, Task, ToastMessage, ViewMode } from '../types';
-import { getTodayIso, isOverdue } from '../utils/dates';
+import type {
+  ApiExtractedTask,
+  DeadlineFilter,
+  ExtractMethod,
+  MeetingSummaryData,
+  Task,
+  ToastMessage,
+  ViewMode,
+} from '../types';
+import { getTodayIso, isDueThisWeek, isDueToday, isOverdue } from '../utils/dates';
+import {
+  buildFollowUpSummary,
+  exportBackupJson,
+  exportTasksToCsv,
+  parseBackupJson,
+} from '../utils/export';
 import { BoardView } from './BoardView';
 import { ListView } from './ListView';
+import { OwnerView } from './OwnerView';
+import { MeetingSummary } from './MeetingSummary';
+import { ExportMenu } from './ExportMenu';
 import { ConfirmModal } from './ConfirmModal';
 import { Toast } from './Toast';
 
@@ -25,20 +44,28 @@ gsap.registerPlugin(Flip, ScrollTrigger, useGSAP);
 
 interface WorkspaceProps {
   tasks: Task[];
+  summary: MeetingSummaryData | null;
   lastDeleted: { task: Task; index: number } | null;
   textareaRef: React.RefObject<HTMLTextAreaElement>;
-  onAddExtracted: (items: { title: string; owner: string | null; deadline: string | null; source_snippet: string }[]) => void;
+  onAddExtracted: (items: ApiExtractedTask[], summary?: MeetingSummaryData | null) => void;
   onAddManual: (title: string, owner: string | null, deadline: string | null) => void;
   onUpdateTask: (id: string, patch: Partial<Pick<Task, 'title' | 'owner' | 'deadline' | 'status'>>) => void;
+  onAddSubtask: (taskId: string, text: string) => void;
+  onToggleSubtask: (taskId: string, subtaskId: string) => void;
+  onDeleteSubtask: (taskId: string, subtaskId: string) => void;
   onDeleteTask: (id: string) => void;
   onUndoDelete: () => void;
   onClearLastDeleted: () => void;
+  onClearSummary: () => void;
+  onRestoreBackup: (tasks: Task[], summary: MeetingSummaryData | null) => void;
   onClearAll: () => void;
 }
 
 function loadInitialViewMode(): ViewMode {
   try {
-    return localStorage.getItem(STORAGE_KEYS.viewMode) === 'list' ? 'list' : 'board';
+    const saved = localStorage.getItem(STORAGE_KEYS.viewMode);
+    if (saved === 'list' || saved === 'owners') return saved;
+    return 'board';
   } catch {
     return 'board';
   }
@@ -46,14 +73,20 @@ function loadInitialViewMode(): ViewMode {
 
 export function Workspace({
   tasks,
+  summary,
   lastDeleted,
   textareaRef,
   onAddExtracted,
   onAddManual,
   onUpdateTask,
+  onAddSubtask,
+  onToggleSubtask,
+  onDeleteSubtask,
   onDeleteTask,
   onUndoDelete,
   onClearLastDeleted,
+  onClearSummary,
+  onRestoreBackup,
   onClearAll,
 }: WorkspaceProps) {
   const workspaceRef = useRef<HTMLElement | null>(null);
@@ -72,6 +105,7 @@ export function Workspace({
   const [extractMethod, setExtractMethod] = useState<ExtractMethod | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const [viewMode, setViewMode] = useState<ViewMode>(loadInitialViewMode);
+  const [deadlineFilter, setDeadlineFilter] = useState<DeadlineFilter>('all');
   const [showAddForm, setShowAddForm] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newOwner, setNewOwner] = useState('');
@@ -85,8 +119,10 @@ export function Workspace({
     const inProgress = tasks.filter((t) => t.status === 'in_progress').length;
     const completed = tasks.filter((t) => t.status === 'completed').length;
     const overdue = tasks.filter((t) => isOverdue(t)).length;
+    const dueToday = tasks.filter((t) => isDueToday(t)).length;
+    const dueThisWeek = tasks.filter((t) => isDueThisWeek(t)).length;
     const pct = tasks.length > 0 ? Math.round((completed / tasks.length) * 100) : 0;
-    return { total: tasks.length, todo, inProgress, completed, overdue, pct };
+    return { total: tasks.length, todo, inProgress, completed, overdue, dueToday, dueThisWeek, pct };
   }, [tasks]);
 
   // Persist view mode choice
@@ -215,7 +251,7 @@ export function Workspace({
   useEffect(() => {
     const id = window.requestAnimationFrame(() => ScrollTrigger.refresh());
     return () => window.cancelAnimationFrame(id);
-  }, [tasks.length, viewMode, showAddForm]);
+  }, [tasks.length, viewMode, showAddForm, summary]);
 
   const captureFlipState = useCallback(() => {
     if (!viewContainerRef.current) return;
@@ -240,6 +276,11 @@ export function Workspace({
     if (nextView === viewMode) return;
     captureFlipState();
     setViewMode(nextView);
+  };
+
+  const jumpToDeadlineView = (bucket: DeadlineFilter) => {
+    setDeadlineFilter(bucket);
+    handleViewSwitch('list');
   };
 
   const handleUseSample = () => {
@@ -273,10 +314,19 @@ export function Workspace({
     setAnnouncement('Extracting action items from meeting notes…');
 
     try {
-      const result = await extractTasksFromNotes(trimmed, meetingDate || getTodayIso());
+      const effectiveDate = meetingDate || getTodayIso();
+      const result = await extractTasksFromNotes(trimmed, effectiveDate);
       setExtractMethod(result.method);
 
-      if (result.tasks.length === 0) {
+      const nextSummary: MeetingSummaryData = {
+        meetingDate: effectiveDate,
+        actionCount: result.tasks.length,
+        decisions: result.decisions ?? [],
+        openQuestions: result.open_questions ?? [],
+        updatedAt: new Date().toISOString(),
+      };
+
+      if (result.tasks.length === 0 && nextSummary.decisions.length === 0 && nextSummary.openQuestions.length === 0) {
         setAnnouncement('No explicit action items were found in those notes.');
         setToast({
           id: `info-none-${Date.now()}`,
@@ -284,8 +334,8 @@ export function Workspace({
           text: 'No explicit action items found. Try wording tasks with owners, “will”, “should”, or “Action:”.',
         });
       } else {
-        onAddExtracted(result.tasks);
-        setLastExtractBatchKey((k) => k + 1);
+        onAddExtracted(result.tasks, nextSummary);
+        if (result.tasks.length > 0) setLastExtractBatchKey((k) => k + 1);
         const msg =
           result.method === 'rules'
             ? `Added ${result.tasks.length} ${result.tasks.length === 1 ? 'task' : 'tasks'} using rule-based extraction.`
@@ -322,10 +372,69 @@ export function Workspace({
     setAnnouncement(`Added task: ${title}`);
   };
 
+  const handleCopySummary = async () => {
+    const text = buildFollowUpSummary(tasks, summary);
+    try {
+      await navigator.clipboard.writeText(text);
+      setToast({
+        id: `copy-${Date.now()}`,
+        kind: 'info',
+        text: 'Follow-up summary copied to clipboard.',
+      });
+      setAnnouncement('Follow-up summary copied to clipboard.');
+    } catch {
+      setToast({
+        id: `copy-err-${Date.now()}`,
+        kind: 'error',
+        text: 'Could not access clipboard. Check browser permissions.',
+      });
+    }
+  };
+
+  const handleExportCsv = () => {
+    exportTasksToCsv(tasks);
+    setToast({
+      id: `csv-${Date.now()}`,
+      kind: 'info',
+      text: `Downloaded ${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'} as CSV.`,
+    });
+  };
+
+  const handleExportBackup = () => {
+    exportBackupJson(tasks, summary);
+    setToast({
+      id: `bak-${Date.now()}`,
+      kind: 'info',
+      text: 'Backup JSON saved.',
+    });
+  };
+
+  const handleRestoreBackup = async (file: File) => {
+    try {
+      const raw = await file.text();
+      const restored = parseBackupJson(raw);
+      onRestoreBackup(restored.tasks, restored.summary);
+      setDeadlineFilter('all');
+      setToast({
+        id: `res-${Date.now()}`,
+        kind: 'info',
+        text: `Restored ${restored.tasks.length} ${restored.tasks.length === 1 ? 'task' : 'tasks'} from backup.`,
+      });
+      setAnnouncement(`Restored ${restored.tasks.length} tasks from backup.`);
+    } catch (err) {
+      setToast({
+        id: `res-err-${Date.now()}`,
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Unable to restore backup file.',
+      });
+    }
+  };
+
   const handleConfirmClearAll = () => {
     onClearAll();
     setConfirmClearOpen(false);
     setExtractMethod(null);
+    setDeadlineFilter('all');
     setAnnouncement('All tasks cleared.');
   };
 
@@ -387,8 +496,19 @@ export function Workspace({
           </div>
         </div>
 
-        <div className="progress-track" role="progressbar" aria-valuenow={stats.pct} aria-valuemin={0} aria-valuemax={100} aria-label="Overall task completion">
-          <div ref={progressBarRef} className="progress-track__fill" style={{ transform: `scaleX(${stats.pct / 100})` }} />
+        <div
+          className="progress-track"
+          role="progressbar"
+          aria-valuenow={stats.pct}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label="Overall task completion"
+        >
+          <div
+            ref={progressBarRef}
+            className="progress-track__fill"
+            style={{ transform: `scaleX(${stats.pct / 100})` }}
+          />
         </div>
 
         {/* Input sheet */}
@@ -421,7 +541,7 @@ export function Workspace({
             rows={7}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="Paste your meeting notes here…&#10;&#10;Example:&#10;- Aarav will finalize the pricing page copy by Friday.&#10;- Someone should look into landing page analytics."
+            placeholder="Paste your meeting notes here…&#10;&#10;Example:&#10;- Aarav will finalize the pricing page copy by Friday.&#10;- Someone should look into landing page analytics.&#10;- We agreed to postpone the mobile release to January.&#10;- Question: Should we offer an annual discount?"
             aria-describedby="notes-helper-row"
             onKeyDown={(e) => {
               if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
@@ -470,6 +590,40 @@ export function Workspace({
           )}
         </div>
 
+        {/* Meeting summary band */}
+        {summary && <MeetingSummary summary={summary} onDismiss={onClearSummary} />}
+
+        {/* Quick deadline urgency bar */}
+        {tasks.length > 0 && (
+          <div className="urgency-bar" aria-label="Quick deadline overview">
+            <span className="urgency-bar__label">
+              <Clock size={13} strokeWidth={1.75} aria-hidden="true" />
+              Quick views
+            </span>
+            <button
+              type="button"
+              className={`urgency-jump ${stats.overdue > 0 ? 'is-alert' : ''}`}
+              onClick={() => jumpToDeadlineView('overdue')}
+            >
+              <strong>{stats.overdue}</strong> Overdue
+            </button>
+            <button
+              type="button"
+              className="urgency-jump"
+              onClick={() => jumpToDeadlineView('today')}
+            >
+              <strong>{stats.dueToday}</strong> Due today
+            </button>
+            <button
+              type="button"
+              className="urgency-jump"
+              onClick={() => jumpToDeadlineView('this_week')}
+            >
+              <strong>{stats.dueThisWeek}</strong> Due this week
+            </button>
+          </div>
+        )}
+
         {/* View bar & actions */}
         <div className="workspace-bar">
           <div className="view-toggle" role="tablist" aria-label="Switch task view">
@@ -493,9 +647,26 @@ export function Workspace({
               <ListIcon size={14} strokeWidth={1.75} aria-hidden="true" />
               <span>List</span>
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'owners'}
+              className={`view-toggle__btn ${viewMode === 'owners' ? 'is-active' : ''}`}
+              onClick={() => handleViewSwitch('owners')}
+            >
+              <Users size={14} strokeWidth={1.75} aria-hidden="true" />
+              <span>Owners</span>
+            </button>
           </div>
 
           <div className="workspace-bar__actions">
+            <ExportMenu
+              hasTasks={tasks.length > 0}
+              onExportCsv={handleExportCsv}
+              onCopySummary={() => void handleCopySummary()}
+              onExportBackup={handleExportBackup}
+              onRestoreBackup={(file) => void handleRestoreBackup(file)}
+            />
             <button
               type="button"
               className="btn btn--ghost btn--sm"
@@ -577,7 +748,7 @@ export function Workspace({
             <div className="empty-state">
               <p className="empty-state__title">No action items yet.</p>
               <p className="empty-state__body">
-                Paste meeting notes above and extract, load the sample sync notes, or add a task manually.
+                Paste meeting notes above and extract, load the sample sync notes, add a task manually, or restore a saved backup from Export.
               </p>
               <div className="empty-state__actions">
                 <button type="button" className="btn btn--primary btn--sm" onClick={handleUseSample}>
@@ -589,9 +760,34 @@ export function Workspace({
               </div>
             </div>
           ) : !isExtracting && viewMode === 'board' ? (
-            <BoardView tasks={tasks} onUpdate={handleUpdateWithFlip} onDelete={onDeleteTask} />
+            <BoardView
+              tasks={tasks}
+              onUpdate={handleUpdateWithFlip}
+              onDelete={onDeleteTask}
+              onAddSubtask={onAddSubtask}
+              onToggleSubtask={onToggleSubtask}
+              onDeleteSubtask={onDeleteSubtask}
+            />
+          ) : !isExtracting && viewMode === 'owners' ? (
+            <OwnerView
+              tasks={tasks}
+              onUpdate={handleUpdateWithFlip}
+              onDelete={onDeleteTask}
+              onAddSubtask={onAddSubtask}
+              onToggleSubtask={onToggleSubtask}
+              onDeleteSubtask={onDeleteSubtask}
+            />
           ) : !isExtracting ? (
-            <ListView tasks={tasks} onUpdate={handleUpdateWithFlip} onDelete={onDeleteTask} />
+            <ListView
+              tasks={tasks}
+              deadlineFilter={deadlineFilter}
+              onDeadlineFilterChange={setDeadlineFilter}
+              onUpdate={handleUpdateWithFlip}
+              onDelete={onDeleteTask}
+              onAddSubtask={onAddSubtask}
+              onToggleSubtask={onToggleSubtask}
+              onDeleteSubtask={onDeleteSubtask}
+            />
           ) : null}
         </div>
       </div>
@@ -599,7 +795,7 @@ export function Workspace({
       <ConfirmModal
         open={confirmClearOpen}
         title="Clear all action items?"
-        description={`This will remove all ${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'} from this browser. This cannot be undone.`}
+        description={`This will remove all ${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'} and the meeting summary from this browser. This cannot be undone.`}
         confirmLabel="Clear all"
         onConfirm={handleConfirmClearAll}
         onCancel={() => setConfirmClearOpen(false)}

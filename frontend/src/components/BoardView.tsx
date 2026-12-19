@@ -22,6 +22,9 @@ interface BoardViewProps {
   tasks: Task[];
   onUpdate: (id: string, patch: Partial<Pick<Task, 'title' | 'owner' | 'deadline' | 'status'>>) => void;
   onDelete: (id: string) => void;
+  onAddSubtask: (taskId: string, text: string) => void;
+  onToggleSubtask: (taskId: string, subtaskId: string) => void;
+  onDeleteSubtask: (taskId: string, subtaskId: string) => void;
 }
 
 interface ColumnProps {
@@ -30,9 +33,21 @@ interface ColumnProps {
   tasks: Task[];
   onUpdate: BoardViewProps['onUpdate'];
   onDelete: BoardViewProps['onDelete'];
+  onAddSubtask: BoardViewProps['onAddSubtask'];
+  onToggleSubtask: BoardViewProps['onToggleSubtask'];
+  onDeleteSubtask: BoardViewProps['onDeleteSubtask'];
 }
 
-function BoardColumn({ status, label, tasks, onUpdate, onDelete }: ColumnProps) {
+function BoardColumn({
+  status,
+  label,
+  tasks,
+  onUpdate,
+  onDelete,
+  onAddSubtask,
+  onToggleSubtask,
+  onDeleteSubtask,
+}: ColumnProps) {
   const { isOver, setNodeRef } = useDroppable({ id: status });
 
   return (
@@ -68,6 +83,9 @@ function BoardColumn({ status, label, tasks, onUpdate, onDelete }: ColumnProps) 
               variant="board"
               onUpdate={onUpdate}
               onDelete={onDelete}
+              onAddSubtask={onAddSubtask}
+              onToggleSubtask={onToggleSubtask}
+              onDeleteSubtask={onDeleteSubtask}
             />
           ))
         )}
@@ -82,7 +100,14 @@ const columnCollisionDetection: CollisionDetection = (args) => {
   return rectIntersection(args);
 };
 
-export function BoardView({ tasks, onUpdate, onDelete }: BoardViewProps) {
+export function BoardView({
+  tasks,
+  onUpdate,
+  onDelete,
+  onAddSubtask,
+  onToggleSubtask,
+  onDeleteSubtask,
+}: BoardViewProps) {
   const [activeId, setActiveId] = useState<string | null>(null);
 
   const sensors = useSensors(
@@ -127,6 +152,9 @@ export function BoardView({ tasks, onUpdate, onDelete }: BoardViewProps) {
             tasks={tasks.filter((t) => t.status === col.value)}
             onUpdate={onUpdate}
             onDelete={onDelete}
+            onAddSubtask={onAddSubtask}
+            onToggleSubtask={onToggleSubtask}
+            onDeleteSubtask={onDeleteSubtask}
           />
         ))}
       </div>

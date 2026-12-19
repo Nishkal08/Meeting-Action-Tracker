@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from .extract_llm import LLM_TIMEOUT_SECONDS, extract_with_llm, is_llm_configured
-from .extract_rules import extract_with_rules
+from .extract_rules import extract_summary_with_rules
 from .schemas import ExtractRequest, ExtractResponse
 
 load_dotenv()
@@ -81,9 +81,14 @@ async def extract_actions(payload: ExtractRequest) -> ExtractResponse:
         executor = ThreadPoolExecutor(max_workers=1)
         future = executor.submit(extract_with_llm, payload.notes, meeting_date, LLM_TIMEOUT_SECONDS)
         try:
-            tasks = future.result(timeout=LLM_TIMEOUT_SECONDS)
+            tasks, decisions, open_questions = future.result(timeout=LLM_TIMEOUT_SECONDS)
             logger.info("Extraction completed via llm (task_count=%d)", len(tasks))
-            return ExtractResponse(method="llm", tasks=tasks)
+            return ExtractResponse(
+                method="llm",
+                tasks=tasks,
+                decisions=decisions,
+                open_questions=open_questions,
+            )
         except FuturesTimeoutError:
             logger.warning("LLM extraction timed out after %.1fs; falling back to rules", LLM_TIMEOUT_SECONDS)
         except Exception as exc:
@@ -92,6 +97,11 @@ async def extract_actions(payload: ExtractRequest) -> ExtractResponse:
         finally:
             executor.shutdown(wait=False, cancel_futures=True)
 
-    tasks = extract_with_rules(payload.notes, meeting_date)
+    tasks, decisions, open_questions = extract_summary_with_rules(payload.notes, meeting_date)
     logger.info("Extraction completed via rules (task_count=%d)", len(tasks))
-    return ExtractResponse(method="rules", tasks=tasks)
+    return ExtractResponse(
+        method="rules",
+        tasks=tasks,
+        decisions=decisions,
+        open_questions=open_questions,
+    )

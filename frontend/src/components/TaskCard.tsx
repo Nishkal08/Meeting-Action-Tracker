@@ -3,7 +3,16 @@ import { useDraggable } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
-import { GripVertical, Trash2, AlertTriangle, Calendar, User } from 'lucide-react';
+import {
+  GripVertical,
+  Trash2,
+  AlertTriangle,
+  Calendar,
+  User,
+  ListChecks,
+  Plus,
+  X,
+} from 'lucide-react';
 import { STATUS_OPTIONS } from '../constants';
 import type { Task, TaskStatus } from '../types';
 import { formatShortDate, isOverdue } from '../utils/dates';
@@ -18,9 +27,12 @@ interface TaskCardProps {
   variant?: 'board' | 'list';
   onUpdate: (id: string, patch: Partial<Pick<Task, 'title' | 'owner' | 'deadline' | 'status'>>) => void;
   onDelete: (id: string) => void;
+  onAddSubtask?: (taskId: string, text: string) => void;
+  onToggleSubtask?: (taskId: string, subtaskId: string) => void;
+  onDeleteSubtask?: (taskId: string, subtaskId: string) => void;
 }
 
-const ROTATION_PATTERN = [-0.75, 0.55, -0.4, 0.8, -0.6, 0.45];
+const ROTATION_PATTERN = [-0.65, 0.45, -0.35, 0.7, -0.5, 0.4];
 
 export function TaskCard({
   task,
@@ -30,10 +42,15 @@ export function TaskCard({
   variant = 'board',
   onUpdate,
   onDelete,
+  onAddSubtask,
+  onToggleSubtask,
+  onDeleteSubtask,
 }: TaskCardProps) {
   const [titleDraft, setTitleDraft] = useState(task.title);
   const [ownerDraft, setOwnerDraft] = useState(task.owner ?? '');
   const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const [showChecklist, setShowChecklist] = useState(task.subtasks.length > 0);
+  const [subtaskDraft, setSubtaskDraft] = useState('');
   const titleInputRef = useRef<HTMLTextAreaElement | null>(null);
   const strikePathRef = useRef<SVGPathElement | null>(null);
   const cardInnerRef = useRef<HTMLElement | null>(null);
@@ -64,6 +81,8 @@ export function TaskCard({
   const missingOwner = !task.owner;
   const missingDeadline = !task.deadline;
   const isCompleted = task.status === 'completed';
+  const doneSubtasks = task.subtasks.filter((s) => s.done).length;
+  const totalSubtasks = task.subtasks.length;
 
   // Animate hand-drawn SVG strikethrough on completion toggle.
   useGSAP(
@@ -107,12 +126,13 @@ export function TaskCard({
 
   const isNonDragControl = (target: EventTarget | null) => {
     if (!(target instanceof Element)) return false;
-    return Boolean(target.closest('input, select, textarea, a, label, .task-card__delete, .status-stamp'));
+    return Boolean(
+      target.closest('input, select, textarea, a, label, .task-card__delete, .status-stamp, .checklist-box'),
+    );
   };
 
   // Allow pointer dragging from anywhere on the card surface (including title text),
   // while single-clicks (<5px) still open inline title editing and form controls stay interactive.
-  // Full keyboard drag attributes stay solely on the dedicated grip button for valid HTML/a11y.
   const cardPointerDragProps =
     draggable && !isOverlay && !isEditingTitle
       ? {
@@ -141,6 +161,14 @@ export function TaskCard({
     if (next !== task.owner) {
       onUpdate(task.id, { owner: next });
     }
+  };
+
+  const handleAddSubtaskSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = subtaskDraft.trim();
+    if (!text || !onAddSubtask) return;
+    onAddSubtask(task.id, text);
+    setSubtaskDraft('');
   };
 
   const mergedCardClasses = [
@@ -314,6 +342,73 @@ export function TaskCard({
             )}
             {task.deadline && variant === 'list' && !overdue && (
               <span className="date-note">{formatShortDate(task.deadline)}</span>
+            )}
+          </div>
+        )}
+
+        {!isOverlay && onAddSubtask && (
+          <div className="checklist-box">
+            <button
+              type="button"
+              className="checklist-toggle"
+              onClick={() => setShowChecklist((prev) => !prev)}
+              aria-expanded={showChecklist}
+            >
+              <ListChecks size={13} strokeWidth={1.75} aria-hidden="true" />
+              <span>
+                {totalSubtasks > 0
+                  ? `Checklist ${doneSubtasks}/${totalSubtasks}`
+                  : 'Add checklist'}
+              </span>
+            </button>
+
+            {showChecklist && (
+              <div className="checklist-panel">
+                {totalSubtasks > 0 && (
+                  <ul className="checklist-items">
+                    {task.subtasks.map((st) => (
+                      <li key={st.id} className="checklist-item">
+                        <label className="checklist-item__label">
+                          <input
+                            type="checkbox"
+                            className="checklist-item__check"
+                            checked={st.done}
+                            onChange={() => onToggleSubtask?.(task.id, st.id)}
+                          />
+                          <span className={st.done ? 'is-done' : ''}>{st.text}</span>
+                        </label>
+                        <button
+                          type="button"
+                          className="checklist-item__del"
+                          onClick={() => onDeleteSubtask?.(task.id, st.id)}
+                          aria-label={`Remove step: ${st.text}`}
+                        >
+                          <X size={12} strokeWidth={1.8} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                <form className="checklist-add" onSubmit={handleAddSubtaskSubmit}>
+                  <input
+                    type="text"
+                    className="checklist-add__input"
+                    placeholder="Add step…"
+                    value={subtaskDraft}
+                    onChange={(e) => setSubtaskDraft(e.target.value)}
+                    aria-label={`Add checklist step for ${task.title}`}
+                  />
+                  <button
+                    type="submit"
+                    className="checklist-add__btn"
+                    disabled={!subtaskDraft.trim()}
+                    aria-label="Add step"
+                  >
+                    <Plus size={13} strokeWidth={1.9} />
+                  </button>
+                </form>
+              </div>
             )}
           </div>
         )}

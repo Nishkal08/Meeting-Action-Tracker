@@ -315,6 +315,8 @@ def _is_non_task_line(line: str) -> bool:
         return True
     if DECISION_LINE_RE.match(line):
         return True
+    if QUESTION_LINE_RE.match(line) or line.endswith("?"):
+        return True
     if DATE_HEADER_RE.search(line) and not re.search(
         r"\b(will|to|should|needs?\s+to|has\s+to|must)\b", line, re.IGNORECASE
     ):
@@ -394,6 +396,12 @@ def _parse_candidate(candidate: str, meeting_date: date) -> ExtractedTask | None
     )
 
 
+QUESTION_LINE_RE = re.compile(
+    r"^(?:open\s+questions?|questions?|unresolved|tbd|to\s+confirm|clarify)\s*[:\-]\s*",
+    re.IGNORECASE,
+)
+
+
 def extract_with_rules(notes: str, meeting_date: date) -> list[ExtractedTask]:
     """Extract structured action items deterministically from plain-text meeting notes."""
     tasks: list[ExtractedTask] = []
@@ -410,3 +418,34 @@ def extract_with_rules(notes: str, meeting_date: date) -> list[ExtractedTask]:
         tasks.append(task)
 
     return tasks
+
+
+def extract_summary_with_rules(notes: str, meeting_date: date) -> tuple[list[ExtractedTask], list[str], list[str]]:
+    """Extract tasks, key decisions, and unresolved questions deterministically."""
+    tasks = extract_with_rules(notes, meeting_date)
+    task_snippets = {t.source_snippet.lower() for t in tasks}
+
+    decisions: list[str] = []
+    open_questions: list[str] = []
+    seen_decisions: set[str] = set()
+    seen_questions: set[str] = set()
+
+    for candidate in _split_candidates(notes):
+        snippet = candidate.strip()
+        if len(snippet) < 6 or snippet.lower() in task_snippets:
+            continue
+
+        if QUESTION_LINE_RE.match(snippet) or (snippet.endswith("?") and len(snippet.split()) >= 3):
+            cleaned_q = QUESTION_LINE_RE.sub("", snippet).strip()
+            if cleaned_q and cleaned_q.lower() not in seen_questions:
+                seen_questions.add(cleaned_q.lower())
+                open_questions.append(cleaned_q[:280])
+            continue
+
+        if DECISION_LINE_RE.match(snippet):
+            cleaned_d = re.sub(r"^(?:decisions?|agreed|decided|note)\s*[:\-]\s*", "", snippet, flags=re.IGNORECASE).strip()
+            if cleaned_d and cleaned_d.lower() not in seen_decisions:
+                seen_decisions.add(cleaned_d.lower())
+                decisions.append(cleaned_d[:280])
+
+    return tasks, decisions, open_questions

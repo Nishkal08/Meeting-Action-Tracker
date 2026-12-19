@@ -55,3 +55,5 @@ class ExtractRequest(BaseModel):
 class ExtractResponse(BaseModel):
     method: Literal["llm", "rules"]
     tasks: list[ExtractedTask]
+    decisions: list[str] = Field(default_factory=list)
+    open_questions: list[str] = Field(default_factory=list)

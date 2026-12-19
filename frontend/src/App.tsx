@@ -22,13 +22,19 @@ export function App() {
 
   const {
     tasks,
+    summary,
     lastDeleted,
     addExtracted,
     addManual,
     updateTask,
+    addSubtask,
+    toggleSubtask,
+    deleteSubtask,
     deleteTask,
     undoDelete,
     clearLastDeleted,
+    clearSummary,
+    restoreBackup,
     clearAll,
   } = useTasksStore();
 
@@ -86,14 +92,20 @@ export function App() {
         <HowItWorks />
         <Workspace
           tasks={tasks}
+          summary={summary}
           lastDeleted={lastDeleted}
           textareaRef={textareaRef}
           onAddExtracted={addExtracted}
           onAddManual={addManual}
           onUpdateTask={updateTask}
+          onAddSubtask={addSubtask}
+          onToggleSubtask={toggleSubtask}
+          onDeleteSubtask={deleteSubtask}
           onDeleteTask={deleteTask}
           onUndoDelete={undoDelete}
           onClearLastDeleted={clearLastDeleted}
+          onClearSummary={clearSummary}
+          onRestoreBackup={restoreBackup}
           onClearAll={clearAll}
         />
       </main>

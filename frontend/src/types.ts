@@ -2,11 +2,19 @@ export type TaskStatus = 'todo' | 'in_progress' | 'completed';
 
 export type ExtractMethod = 'llm' | 'rules';
 
-export type ViewMode = 'board' | 'list';
+export type ViewMode = 'board' | 'list' | 'owners';
 
 export type FilterStatus = 'all' | TaskStatus;
 
+export type DeadlineFilter = 'all' | 'overdue' | 'today' | 'this_week';
+
 export type Theme = 'light' | 'dark';
+
+export interface Subtask {
+  id: string;
+  text: string;
+  done: boolean;
+}
 
 export interface Task {
   id: string;
@@ -15,7 +23,16 @@ export interface Task {
   deadline: string | null; // ISO YYYY-MM-DD or null
   status: TaskStatus;
   sourceSnippet: string;
+  subtasks: Subtask[];
   createdAt: string; // ISO timestamp
+}
+
+export interface MeetingSummaryData {
+  meetingDate: string;
+  actionCount: number;
+  decisions: string[];
+  openQuestions: string[];
+  updatedAt: string;
 }
 
 export interface ApiExtractedTask {
@@ -28,6 +45,8 @@ export interface ApiExtractedTask {
 export interface ExtractResponse {
   method: ExtractMethod;
   tasks: ApiExtractedTask[];
+  decisions?: string[];
+  open_questions?: string[];
 }
 
 export interface ToastMessage {

@@ -109,3 +109,17 @@ def test_api_validation_errors() -> None:
     oversized_res = client.post("/api/extract", json={"notes": "a" * 20_001})
     assert oversized_res.status_code == 422
     assert "error" in oversized_res.json()
+
+
+def test_meeting_summary_extracts_decisions_and_questions() -> None:
+    notes = SAMPLE_NOTES + "\n- Question: Should we add annual billing discount?\n- Open question: Who approves the pricing copy?\n"
+    client = TestClient(app)
+    res = client.post("/api/extract", json={"notes": notes, "meeting_date": "2026-12-19"})
+    assert res.status_code == 200
+    data = res.json()
+    assert data["method"] == "rules"
+    assert len(data["tasks"]) == 5
+    assert len(data["decisions"]) == 1
+    assert "mobile release" in data["decisions"][0].lower()
+    assert len(data["open_questions"]) == 2
+    assert "annual billing" in data["open_questions"][0].lower()
