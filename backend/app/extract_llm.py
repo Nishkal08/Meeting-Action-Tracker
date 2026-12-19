@@ -72,8 +72,12 @@ SYSTEM_INSTRUCTION = (
 )
 
 
+def _clean_env(name: str) -> str:
+    return os.getenv(name, "").strip().strip('"').strip("'")
+
+
 def is_llm_configured() -> bool:
-    return bool(os.getenv("GEMINI_API_KEY", "").strip())
+    return bool(_clean_env("GEMINI_API_KEY"))
 
 
 def extract_with_llm(
@@ -84,11 +88,11 @@ def extract_with_llm(
     Raises an exception on missing key, network error, timeout, or invalid response so the
     caller can transparently fall back to the rule-based extractor.
     """
-    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    api_key = _clean_env("GEMINI_API_KEY")
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is not configured.")
 
-    model = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
+    model = _clean_env("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL
 
     # Import lazily so the rule-based path and tests work even if google-genai isn't called.
     from google import genai

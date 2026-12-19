@@ -57,3 +57,7 @@ class ExtractResponse(BaseModel):
     tasks: list[ExtractedTask]
     decisions: list[str] = Field(default_factory=list)
     open_questions: list[str] = Field(default_factory=list)
+    fallback_reason: str | None = Field(
+        default=None,
+        description="Safe short diagnostic code when falling back to rules (never contains secrets or notes).",
+    )

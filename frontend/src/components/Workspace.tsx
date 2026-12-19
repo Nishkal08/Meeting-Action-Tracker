@@ -105,6 +105,7 @@ export function Workspace({
   const [meetingDate, setMeetingDate] = useState(getTodayIso());
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractMethod, setExtractMethod] = useState<ExtractMethod | null>(null);
+  const [fallbackReason, setFallbackReason] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const [viewMode, setViewMode] = useState<ViewMode>(loadInitialViewMode);
   const [deadlineFilter, setDeadlineFilter] = useState<DeadlineFilter>('all');
@@ -292,6 +293,7 @@ export function Workspace({
     setNotes(sample.notes);
     setMeetingDate(sample.meetingDate);
     setExtractMethod(null);
+    setFallbackReason(null);
     setAnnouncement(`Loaded sample notes: ${sample.label}`);
     textareaRef.current?.focus();
   };
@@ -323,6 +325,7 @@ export function Workspace({
       const effectiveDate = meetingDate || getTodayIso();
       const result = await extractTasksFromNotes(trimmed, effectiveDate);
       setExtractMethod(result.method);
+      setFallbackReason(result.fallback_reason ?? null);
 
       const nextSummary: MeetingSummaryData = {
         meetingDate: effectiveDate,
@@ -330,6 +333,7 @@ export function Workspace({
         decisions: result.decisions ?? [],
         openQuestions: result.open_questions ?? [],
         method: result.method,
+        fallbackReason: result.fallback_reason ?? null,
         updatedAt: new Date().toISOString(),
       };
 
@@ -441,6 +445,7 @@ export function Workspace({
     onClearAll();
     setConfirmClearOpen(false);
     setExtractMethod(null);
+    setFallbackReason(null);
     setDeadlineFilter('all');
     setAnnouncement('All tasks cleared.');
   };
@@ -591,6 +596,7 @@ export function Workspace({
 
           {(extractMethod ?? summary?.method) && (() => {
             const activeMethod = extractMethod ?? summary?.method;
+            const activeReason = fallbackReason ?? summary?.fallbackReason ?? null;
             const isAi = activeMethod === 'llm';
             return (
               <div
@@ -612,10 +618,14 @@ export function Workspace({
                   <span className="method-banner__desc">
                     {isAi
                       ? 'Action items, decisions, and open questions were parsed by Gemini.'
-                      : 'Used deterministic fallback patterns because AI extraction was unavailable or unconfigured.'}
+                      : activeReason
+                        ? `Used deterministic fallback (reason: ${activeReason}).`
+                        : 'Used deterministic fallback patterns because AI extraction was unavailable or unconfigured.'}
                   </span>
                 </div>
-                <span className="method-banner__tag">{isAi ? 'method: llm' : 'method: rules'}</span>
+                <span className="method-banner__tag">
+                  {isAi ? 'method: llm' : activeReason ? `rules · ${activeReason}` : 'method: rules'}
+                </span>
               </div>
             );
           })()}

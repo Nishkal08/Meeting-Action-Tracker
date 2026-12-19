@@ -33,6 +33,7 @@ export interface MeetingSummaryData {
   decisions: string[];
   openQuestions: string[];
   method?: ExtractMethod;
+  fallbackReason?: string | null;
   updatedAt: string;
 }
 
@@ -48,6 +49,7 @@ export interface ExtractResponse {
   tasks: ApiExtractedTask[];
   decisions?: string[];
   open_questions?: string[];
+  fallback_reason?: string | null;
 }
 
 export interface ToastMessage {

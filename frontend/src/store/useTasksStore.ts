@@ -77,6 +77,7 @@ function loadInitialSummary(): MeetingSummaryData | null {
         ? s.openQuestions.filter((q): q is string => typeof q === 'string')
         : [],
       method: s.method === 'llm' || s.method === 'rules' ? s.method : undefined,
+      fallbackReason: typeof s.fallbackReason === 'string' ? s.fallbackReason : null,
       updatedAt: typeof s.updatedAt === 'string' ? s.updatedAt : '',
     };
   } catch {

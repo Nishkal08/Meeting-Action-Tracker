@@ -75,6 +75,7 @@ async def health() -> dict[str, str]:
 @app.post("/api/extract", response_model=ExtractResponse)
 async def extract_actions(payload: ExtractRequest) -> ExtractResponse:
     meeting_date = payload.meeting_date or date.today()
+    fallback_reason: str | None = None
 
     if is_llm_configured():
         # Hard wall-clock timeout using a worker thread so slow SDK calls always fall back at 8s.
@@ -90,23 +91,30 @@ async def extract_actions(payload: ExtractRequest) -> ExtractResponse:
                 open_questions=open_questions,
             )
         except FuturesTimeoutError:
+            fallback_reason = "timeout_8s"
             logger.warning("LLM extraction timed out after %.1fs; falling back to rules", LLM_TIMEOUT_SECONDS)
         except Exception as exc:
             # Log exception type and HTTP status/code only — never note content or API keys.
             status_code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+            err_name = type(exc).__name__
+            fallback_reason = f"{err_name}_{status_code}" if status_code else err_name
             logger.warning(
                 "LLM extraction failed (%s, status=%s); falling back to rules",
-                type(exc).__name__,
+                err_name,
                 status_code,
             )
         finally:
             executor.shutdown(wait=False, cancel_futures=True)
+    else:
+        fallback_reason = "missing_api_key"
+        logger.info("GEMINI_API_KEY not set; using rule-based extraction")
 
     tasks, decisions, open_questions = extract_summary_with_rules(payload.notes, meeting_date)
-    logger.info("Extraction completed via rules (task_count=%d)", len(tasks))
+    logger.info("Extraction completed via rules (task_count=%d, reason=%s)", len(tasks), fallback_reason)
     return ExtractResponse(
         method="rules",
         tasks=tasks,
         decisions=decisions,
         open_questions=open_questions,
+        fallback_reason=fallback_reason,
     )
