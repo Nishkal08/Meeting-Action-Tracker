@@ -1,0 +1,97 @@
+"""FastAPI entrypoint for the Meeting Action Tracker extraction API."""
+
+from __future__ import annotations
+
+import logging
+import os
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
+from datetime import date
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from .extract_llm import LLM_TIMEOUT_SECONDS, extract_with_llm, is_llm_configured
+from .extract_rules import extract_with_rules
+from .schemas import ExtractRequest, ExtractResponse
+
+load_dotenv()
+
+logger = logging.getLogger("meeting_action_tracker")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+app = FastAPI(
+    title="Meeting Action Tracker API",
+    version="1.0.0",
+    description="Stateless meeting notes action item extraction API (Gemini with rule-based fallback).",
+)
+
+
+def _allowed_origins() -> list[str]:
+    raw = os.getenv("FRONTEND_ORIGIN", "http://localhost:5173").strip()
+    if not raw:
+        return ["http://localhost:5173"]
+    return [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_allowed_origins(),
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type"],
+)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
+    messages: list[str] = []
+    for err in exc.errors():
+        loc = ".".join(str(part) for part in err.get("loc", []) if part != "body")
+        msg = err.get("msg", "Invalid input")
+        messages.append(f"{loc}: {msg}" if loc else msg)
+    return JSONResponse(
+        status_code=422,
+        content={"error": "Invalid request", "detail": "; ".join(messages)},
+    )
+
+
+@app.exception_handler(Exception)
+async def generic_exception_handler(_: Request, __: Exception) -> JSONResponse:
+    # Never leak notes, keys, or internal stack traces to the client or logs.
+    return JSONResponse(
+        status_code=500,
+        content={"error": "Internal server error", "detail": "Unable to process extraction request."},
+    )
+
+
+@app.get("/health")
+async def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.post("/api/extract", response_model=ExtractResponse)
+async def extract_actions(payload: ExtractRequest) -> ExtractResponse:
+    meeting_date = payload.meeting_date or date.today()
+
+    if is_llm_configured():
+        # Hard wall-clock timeout using a worker thread so slow SDK calls always fall back at 8s.
+        executor = ThreadPoolExecutor(max_workers=1)
+        future = executor.submit(extract_with_llm, payload.notes, meeting_date, LLM_TIMEOUT_SECONDS)
+        try:
+            tasks = future.result(timeout=LLM_TIMEOUT_SECONDS)
+            logger.info("Extraction completed via llm (task_count=%d)", len(tasks))
+            return ExtractResponse(method="llm", tasks=tasks)
+        except FuturesTimeoutError:
+            logger.warning("LLM extraction timed out after %.1fs; falling back to rules", LLM_TIMEOUT_SECONDS)
+        except Exception as exc:
+            # Log only exception type — never note content or secrets.
+            logger.warning("LLM extraction failed (%s); falling back to rules", type(exc).__name__)
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
+
+    tasks = extract_with_rules(payload.notes, meeting_date)
+    logger.info("Extraction completed via rules (task_count=%d)", len(tasks))
+    return ExtractResponse(method="rules", tasks=tasks)
